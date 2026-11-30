@@ -236,3 +236,9 @@ int Library::getAvailableBookCount() const {
         });
 }
 int Library::getCheckedOutBookCount() const { return getTotalBooks() - getAvailableBookCount(); }
+
+// Vide la bibliotheque (utile pour recharger les donnees)
+void Library::clear() {
+    books.clear();
+    users.clear();
+}

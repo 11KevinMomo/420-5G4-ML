@@ -1,27 +1,60 @@
 # AGENTS.md
 
-C++/Python ML workshop (420-5G4-ML). Three independent parts. No package manifest, CI, lint, typecheck, or committed test suite.
+C++/Python ML workshop (420-5G4-ML). Three independent parts. No package manifest, CI, lint, typecheck, or committed pytest suite; validation is done manually with `agent/test_bindings.py`.
 
 ## Layout and current state
 - `agent/cpp/`: current C++17 CLI (`bibliotheque`); `CMakeLists.txt` lives here, not in `agent/`.
 - `agent/data/`: tracked sample `books.txt` / `users.txt`.
 - `apprentissage/`: Pokemon pandas/scikit-learn notebooks, CSVs, committed joblib model.
 - `analyse_image/`: Fashion-MNIST TensorFlow/Keras notebooks, committed JSON/weights model.
-- Working tree is mid-restructure: the old root `agent/*.cpp`, `agent/CMakeLists.txt`, `agent/.devcontainer/`, and `agent/README.md` show as deleted; the sources now live in `agent/cpp/`. Do not run `git checkout -- agent`; it restores obsolete duplicate sources.
-- Root `README.md` and `.vscode/settings.json` still point at `agent/`. For VS Code CMake Tools, `cmake.sourceDirectory` must be `agent/cpp`.
+- The move into `agent/cpp/` is committed; the old root `agent/*.cpp`, `agent/CMakeLists.txt`, `agent/.devcontainer/`, and `agent/README.md` no longer exist. Do not restore them from history.
+- Root `README.md` and `.vscode/settings.json` still point at `agent/` (the README also mentions a removed devcontainer). For VS Code CMake Tools, `cmake.sourceDirectory` must be `agent/cpp`.
+
+## Current state and implementation plan
+- Step 1 (pybind11 bindings) is complete: `agent/cpp/bindings.cpp` builds the `bibliotheque_native` module, validated with `agent/test_bindings.py` against `agent/data` (42 books, 26 users loaded). Next step is the GUI (Step 2).
+- CMake is already split: `bibliotheque_core` is a STATIC library (`POSITION_INDEPENDENT_CODE ON`), plus the temporary CLI target and `bibliotheque_native`.
+
+### Step 1 — pybind11 bindings (done)
+- Explicit sources; STATIC `bibliotheque_core`; `pybind11_add_module(bibliotheque_native bindings.cpp)` linked to the core library; `find_package(pybind11 CONFIG REQUIRED)`; output to `build/python`.
+- Bind `Book` / `User` by value; bind `Library` through lambdas returning copies/optional values; bind `FileManager` save/load/backup. C++ fixes applied: `createBackup()` returns `bool` and overwrites, trailing `\r` stripped on load.
+- Validation: `python agent/test_bindings.py` (read-only on `agent/data`); it loads 42 books and 26 users.
+- Windows + Visual Studio note: the module is emitted to `build/python/Release/bibliotheque_native*.pyd` (VS multi-config adds the `Release` subfolder), not directly under `build/python`.
+
+### Step 2 — GUI skeleton
+- Add `agent/gui/`: `app.py`, `controller.py` (the only layer importing the native module), `style.py`, `views/{books,users,loans,stats}.py`; entrypoint `agent/run_gui.py --data-dir` defaulting to `agent/data`.
+- `controller.py` validates input (trim, non-empty, reject `|` and newlines, duplicate ISBN/user ID, book availability, existing user) and returns simple `(ok, message, data)` results.
+- Use customtkinter in monochrome: dark background, white text, gray separators, no accent color. Tabs: Livres / Utilisateurs / Prêts & statistiques; persistent bottom bar: Sauvegarder / Créer un backup / Actualiser / status.
+- At this stage, load and display lists only; no mutations yet.
+
+### Step 3 — Full features and cleanup
+- Books: search by title/author, add, delete, refresh.
+- Users: search by name/ID, add, show borrowed ISBNs.
+- Loans: borrow/return with explicit error messages and list/stat refresh.
+- Statistics: total books, available, checked out, total users.
+- Save/backup with clear messages; prompt before closing with unsaved changes.
+- Remove `main.cpp` and the CLI target after parity; update CMake, README, and this file; point `.vscode/settings.json` to `agent/cpp`; run build → pytest → manual GUI.
+
+### Validation commands
+```bash
+cmake -S agent/cpp -B agent/build -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
+cmake --build agent/build --config Release
+python agent/test_bindings.py
+python agent/run_gui.py --data-dir <copy-of-agent/data>
+```
+- Build before running scripts (the native module must exist). On Windows/VS the module is under `agent/build/python/Release/`; add that directory (or its parent) to `sys.path`. Run the GUI with the same Python/environment that compiled the module. Use a temp copy of `agent/data` for manual tests.
 
 ## Build and run C++
-- This Windows host currently has no `cmake` or C++ compiler. Build in a dev container or install a toolchain.
+- Builds are done on Windows with Visual Studio (MSVC) via CMake; pybind11 is required for the Python module.
 - From the repo root:
   ```
-  cmake -S agent/cpp -B build
-  cmake --build build
-  ./build/bibliotheque --data-dir agent/data
+  cmake -S agent/cpp -B agent/build -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
+  cmake --build agent/build --config Release
+  ./agent/build/Release/bibliotheque.exe --data-dir agent/data
   ```
-  On Windows the binary is `build\bibliotheque.exe`.
+  With VS multi-config generators, the CLI is `agent\build\Release\bibliotheque.exe` and the Python module is `agent\build\python\Release\bibliotheque_native*.pyd`.
 - Without `--data-dir|-d`, the CLI runs in memory only and `FileManager` refuses to save (empty paths).
-- CMake globs `*.cpp` into one executable; C++17, warnings `-Wall -Wextra -Wpedantic` (not guarded for MSVC).
-- `.pytest_cache` references `agent/tests/test_bindings.py` and `agent/tests/test_controller.py`, but no tests exist in HEAD or the working tree; do not assume a test suite.
+- CMake uses explicit sources: `bibliotheque_core` (STATIC), the temporary CLI `bibliotheque`, and `bibliotheque_native` (pybind11). C++17, `/W4` on MSVC, `-Wall -Wextra -Wpedantic` elsewhere.
+- Validation: `python agent/test_bindings.py` (loads `agent/data` read-only; prints 42 books / 26 users). No pytest suite is committed.
 - Avoid saving test edits into `agent/data/` (tracked sample data). Copy it to a temp directory and pass that path instead.
 
 ## C++ model (`agent/cpp/`)

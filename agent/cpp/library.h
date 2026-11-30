@@ -46,6 +46,9 @@ public:
     int getTotalBooks() const;
     int getAvailableBookCount() const;
     int getCheckedOutBookCount() const;
+
+    // Clear all data
+    void clear();
 };
 
 #endif
