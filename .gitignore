@@ -1,2 +1,6 @@
 analyse_image/datas/*.csv
 *.zip
+build/
+__pycache__/
+*.so
+*.pyd
